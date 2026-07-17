@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<abapGit version="v1.0.0">
+ <repo name="abap001">
+  <package>ZTRAIN</package>
+  <path>src/</path>
+ </repo>
+</abapGit>

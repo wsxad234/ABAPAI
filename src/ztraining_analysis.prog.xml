@@ -1,0 +1,454 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<abapGit version="v1.0.0">
+ <asx:abap xmlns:asx="http://www.sap.com/abapxml" version="1.0">
+  <asx:values>
+   <PROGDIR>
+    <NAME>ZTRAINING_ANALYSIS</NAME>
+    <STATE>A</STATE>
+    <SUBC>1</SUBC>
+    <APPL>S</APPL>
+    <FIXPT>X</FIXPT>
+    <UCCHECK>X</UCCHECK>
+    <RLOAD>E</RLOAD>
+   </PROGDIR>
+   <TPOOL>
+    <item>
+     <ID>R</ID>
+     <ENTRY>员工培训管理分析</ENTRY>
+     <LENGTH>40</LENGTH>
+    </item>
+   </TPOOL>
+   <SOURCE>
+REPORT ztraining_analysis.
+
+* ----------------------------------------------------------------------
+* 员工培训管理分析报表  (ABAP001)
+* 约束：无选择屏幕、无 ALV，使用 WRITE 输出
+* 报表内含局部类 lcl_training_analysis，实现三类分析
+* ----------------------------------------------------------------------
+
+CLASS lcl_training_analysis DEFINITION FINAL.
+  PUBLIC SECTION.
+    CONSTANTS gc_pass_score TYPE i VALUE 60.
+
+    METHODS constructor.
+    METHODS load_test_data.
+    METHODS analyze_dept_stats.
+    METHODS get_top_performers.
+    METHODS calculate_roi.
+
+  PRIVATE SECTION.
+    TYPES:
+      BEGIN OF ts_emp,
+        emp_id      TYPE c LENGTH 6,
+        emp_name    TYPE c LENGTH 20,
+        department  TYPE c LENGTH 20,
+        position    TYPE c LENGTH 20,
+        hire_date   TYPE d,
+      END OF ts_emp,
+      tt_emp TYPE STANDARD TABLE OF ts_emp WITH DEFAULT KEY,
+
+      BEGIN OF ts_score,
+        id          TYPE i,
+        emp_id      TYPE c LENGTH 6,
+        course_name TYPE c LENGTH 40,
+        score       TYPE i,
+        exam_date   TYPE d,
+        retake      TYPE c LENGTH 1,
+      END OF ts_score,
+      tt_score TYPE STANDARD TABLE OF ts_score WITH DEFAULT KEY,
+
+      BEGIN OF ts_emp_course_best,
+        emp_id      TYPE c LENGTH 6,
+        course_name TYPE c LENGTH 40,
+        best_score  TYPE i,
+      END OF ts_emp_course_best,
+      tt_emp_course_best TYPE STANDARD TABLE OF ts_emp_course_best WITH DEFAULT KEY,
+
+      BEGIN OF ts_dept_stat,
+        department  TYPE c LENGTH 20,
+        total_emp   TYPE i,
+        trained_emp TYPE i,
+        train_rate  TYPE p DECIMALS 1,
+        avg_score   TYPE p DECIMALS 1,
+        pass_rate   TYPE p DECIMALS 1,
+      END OF ts_dept_stat.
+
+    DATA mt_emp  TYPE tt_emp.
+    DATA mt_score TYPE tt_score.
+
+    METHODS _load_emp.
+    METHODS _load_scores.
+    METHODS _best_per_emp_course
+      RETURNING VALUE(rt_best) TYPE tt_emp_course_best.
+    METHODS _emp_name
+      IMPORTING iv_emp_id TYPE c LENGTH 6
+      RETURNING VALUE(rv_name) TYPE c LENGTH 20.
+    METHODS _emp_dept
+      IMPORTING iv_emp_id TYPE c LENGTH 6
+      RETURNING VALUE(rv_dept) TYPE c LENGTH 20.
+ENDCLASS.
+
+CLASS lcl_training_analysis IMPLEMENTATION.
+
+  METHOD constructor.
+    SELECT emp_id, emp_name, department, position, hire_date
+      FROM zemployee
+      INTO TABLE @mt_emp
+      ORDER BY emp_id.
+
+    SELECT id, emp_id, course_name, score, exam_date, retake
+      FROM ztrain_score
+      INTO TABLE @mt_score
+      ORDER BY id.
+  ENDMETHOD.
+
+  METHOD load_test_data.
+    IF mt_emp IS INITIAL.
+      DATA(lt_emp) = VALUE tt_emp(
+  ( emp_id = 'E0001' emp_name = '张伟' department = '生产部' position = '高级工程师' hire_date = '20180315' ),
+  ( emp_id = 'E0002' emp_name = '李娜' department = '研发部' position = '项目经理' hire_date = '20190701' ),
+  ( emp_id = 'E0003' emp_name = '王芳' department = '质量部' position = '质量工程师' hire_date = '20200110' ),
+  ( emp_id = 'E0004' emp_name = '刘洋' department = '生产部' position = '技术员' hire_date = '20210520' ),
+  ( emp_id = 'E0005' emp_name = '陈静' department = '研发部' position = '软件工程师' hire_date = '20171108' ),
+  ( emp_id = 'E0006' emp_name = '杨帆' department = '供应链' position = '采购专员' hire_date = '20220214' ),
+  ( emp_id = 'E0007' emp_name = '黄磊' department = '生产部' position = '车间主任' hire_date = '20160901' ),
+  ( emp_id = 'E0008' emp_name = '周涛' department = '研发部' position = '数据分析师' hire_date = '20200615' ),
+  ( emp_id = 'E0009' emp_name = '吴洁' department = '质量部' position = '检验员' hire_date = '20210822' ),
+  ( emp_id = 'E0010' emp_name = '郑华' department = '供应链' position = '物流主管' hire_date = '20190410' ),
+  ( emp_id = 'E0011' emp_name = '孙丽' department = '生产部' position = '工艺工程师' hire_date = '20181201' ),
+  ( emp_id = 'E0012' emp_name = '马超' department = '供应链' position = '仓储管理员' hire_date = '20220718' ),
+  ( emp_id = 'E0013' emp_name = '朱琳' department = '研发部' position = '测试工程师' hire_date = '20200325' ),
+  ( emp_id = 'E0014' emp_name = '胡斌' department = '质量部' position = '质量经理' hire_date = '20150630' ),
+  ( emp_id = 'E0015' emp_name = '林芳' department = '生产部' position = '生产主管' hire_date = '20170412' ),
+  ( emp_id = 'E0016' emp_name = '何勇' department = '研发部' position = '架构师' hire_date = '20160120' ),
+  ( emp_id = 'E0017' emp_name = '罗燕' department = '供应链' position = '计划员' hire_date = '20211105' ),
+  ( emp_id = 'E0018' emp_name = '徐鹏' department = '生产部' position = '设备工程师' hire_date = '20190915' ),
+  ( emp_id = 'E0019' emp_name = '马丽' department = '质量部' position = '体系专员' hire_date = '20200801' ),
+  ( emp_id = 'E0020' emp_name = '梁静' department = '研发部' position = '前端工程师' hire_date = '20220110' ),
+  ( emp_id = 'E0021' emp_name = '宋磊' department = '生产部' position = '安全员' hire_date = '20180620' ),
+  ( emp_id = 'E0022' emp_name = '田野' department = '供应链' position = '运输调度' hire_date = '20210315' ),
+  ( emp_id = 'E0023' emp_name = '邓超' department = '研发部' position = '后端工程师' hire_date = '20191201' ),
+  ( emp_id = 'E0024' emp_name = '曹雪' department = '质量部' position = '计量工程师' hire_date = '20201008' ),
+  ( emp_id = 'E0025' emp_name = '彭飞' department = '生产部' position = '维修技师' hire_date = '20170725' )
+      ).
+      MODIFY zemployee FROM TABLE @lt_emp.
+      IF sy-subrc = 0.
+        SELECT emp_id, emp_name, department, position, hire_date
+          FROM zemployee
+          INTO TABLE @mt_emp
+          ORDER BY emp_id.
+      ENDIF.
+    ENDIF.
+
+    IF mt_score IS INITIAL.
+      DATA(lt_score) = VALUE tt_score(
+  ( id = 1 emp_id = 'E0001' course_name = 'Python数据分析' score = 78 exam_date = '20240615' retake = '' ),
+  ( id = 2 emp_id = 'E0001' course_name = '六西格玛管理' score = 85 exam_date = '20240720' retake = '' ),
+  ( id = 3 emp_id = 'E0002' course_name = 'Python数据分析' score = 92 exam_date = '20240615' retake = '' ),
+  ( id = 4 emp_id = 'E0002' course_name = '精益生产' score = 67 exam_date = '20240810' retake = '' ),
+  ( id = 5 emp_id = 'E0003' course_name = 'ISO质量管理体系' score = 88 exam_date = '20240520' retake = '' ),
+  ( id = 6 emp_id = 'E0003' course_name = '六西格玛管理' score = 72 exam_date = '20240720' retake = '' ),
+  ( id = 7 emp_id = 'E0004' course_name = 'Python数据分析' score = 45 exam_date = '20240615' retake = '' ),
+  ( id = 8 emp_id = 'E0004' course_name = 'Python数据分析' score = 68 exam_date = '20240715' retake = 'X' ),
+  ( id = 9 emp_id = 'E0005' course_name = '精益生产' score = 91 exam_date = '20240810' retake = '' ),
+  ( id = 10 emp_id = 'E0005' course_name = '供应链管理' score = 76 exam_date = '20240905' retake = '' ),
+  ( id = 11 emp_id = 'E0006' course_name = '供应链管理' score = 58 exam_date = '20240905' retake = '' ),
+  ( id = 12 emp_id = 'E0006' course_name = '供应链管理' score = 73 exam_date = '20241010' retake = 'X' ),
+  ( id = 13 emp_id = 'E0007' course_name = '精益生产' score = 82 exam_date = '20240810' retake = '' ),
+  ( id = 14 emp_id = 'E0007' course_name = '六西格玛管理' score = 61 exam_date = '20240720' retake = '' ),
+  ( id = 15 emp_id = 'E0008' course_name = 'Python数据分析' score = 95 exam_date = '20240615' retake = '' ),
+  ( id = 16 emp_id = 'E0008' course_name = '供应链管理' score = 80 exam_date = '20240905' retake = '' ),
+  ( id = 17 emp_id = 'E0009' course_name = 'ISO质量管理体系' score = 55 exam_date = '20240520' retake = '' ),
+  ( id = 18 emp_id = 'E0009' course_name = 'ISO质量管理体系' score = 70 exam_date = '20240625' retake = 'X' ),
+  ( id = 19 emp_id = 'E0010' course_name = '供应链管理' score = 84 exam_date = '20240905' retake = '' ),
+  ( id = 20 emp_id = 'E0010' course_name = '精益生产' score = 69 exam_date = '20240810' retake = '' ),
+  ( id = 21 emp_id = 'E0011' course_name = '精益生产' score = 77 exam_date = '20240810' retake = '' ),
+  ( id = 22 emp_id = 'E0011' course_name = '六西格玛管理' score = 63 exam_date = '20240720' retake = '' ),
+  ( id = 23 emp_id = 'E0012' course_name = '供应链管理' score = 49 exam_date = '20240905' retake = '' ),
+  ( id = 24 emp_id = 'E0012' course_name = '供应链管理' score = 62 exam_date = '20241010' retake = 'X' ),
+  ( id = 25 emp_id = 'E0013' course_name = 'Python数据分析' score = 86 exam_date = '20240615' retake = '' ),
+  ( id = 26 emp_id = 'E0013' course_name = 'ISO质量管理体系' score = 71 exam_date = '20240520' retake = '' ),
+  ( id = 27 emp_id = 'E0014' course_name = '六西格玛管理' score = 91 exam_date = '20240720' retake = '' ),
+  ( id = 28 emp_id = 'E0014' course_name = 'ISO质量管理体系' score = 83 exam_date = '20240520' retake = '' ),
+  ( id = 29 emp_id = 'E0015' course_name = 'Python数据分析' score = 73 exam_date = '20240615' retake = '' ),
+  ( id = 30 emp_id = 'E0015' course_name = 'Python数据分析' score = 81 exam_date = '20240715' retake = 'X' ),
+  ( id = 31 emp_id = 'E0016' course_name = 'Python数据分析' score = 88 exam_date = '20240615' retake = '' ),
+  ( id = 32 emp_id = 'E0016' course_name = '精益生产' score = 74 exam_date = '20240810' retake = '' ),
+  ( id = 33 emp_id = 'E0017' course_name = '供应链管理' score = 66 exam_date = '20240905' retake = '' ),
+  ( id = 34 emp_id = 'E0017' course_name = '六西格玛管理' score = 52 exam_date = '20240720' retake = '' ),
+  ( id = 35 emp_id = 'E0018' course_name = '精益生产' score = 79 exam_date = '20240810' retake = '' ),
+  ( id = 36 emp_id = 'E0018' course_name = 'Python数据分析' score = 70 exam_date = '20240615' retake = '' ),
+  ( id = 37 emp_id = 'E0019' course_name = 'ISO质量管理体系' score = 64 exam_date = '20240520' retake = '' ),
+  ( id = 38 emp_id = 'E0019' course_name = '六西格玛管理' score = 58 exam_date = '20240720' retake = '' ),
+  ( id = 39 emp_id = 'E0020' course_name = 'Python数据分析' score = 90 exam_date = '20240615' retake = '' ),
+  ( id = 40 emp_id = 'E0020' course_name = '精益生产' score = 75 exam_date = '20240810' retake = '' ),
+  ( id = 41 emp_id = 'E0021' course_name = '六西格玛管理' score = 67 exam_date = '20240720' retake = '' ),
+  ( id = 42 emp_id = 'E0021' course_name = '供应链管理' score = 71 exam_date = '20240905' retake = '' ),
+  ( id = 43 emp_id = 'E0022' course_name = '供应链管理' score = 82 exam_date = '20240905' retake = '' ),
+  ( id = 44 emp_id = 'E0022' course_name = '精益生产' score = 56 exam_date = '20240810' retake = '' ),
+  ( id = 45 emp_id = 'E0023' course_name = 'Python数据分析' score = 77 exam_date = '20240615' retake = '' ),
+  ( id = 46 emp_id = 'E0023' course_name = '六西格玛管理' score = 85 exam_date = '20240720' retake = '' ),
+  ( id = 47 emp_id = 'E0024' course_name = 'ISO质量管理体系' score = 69 exam_date = '20240520' retake = '' ),
+  ( id = 48 emp_id = 'E0024' course_name = 'Python数据分析' score = 63 exam_date = '20240615' retake = '' ),
+  ( id = 49 emp_id = 'E0025' course_name = '精益生产' score = 88 exam_date = '20240810' retake = '' ),
+  ( id = 50 emp_id = 'E0025' course_name = '六西格玛管理' score = 74 exam_date = '20240720' retake = '' )
+      ).
+      MODIFY ztrain_score FROM TABLE @lt_score.
+      IF sy-subrc = 0.
+        SELECT id, emp_id, course_name, score, exam_date, retake
+          FROM ztrain_score
+          INTO TABLE @mt_score
+          ORDER BY id.
+      ENDIF.
+    ENDIF.
+
+    IF mt_emp IS NOT INITIAL AND mt_score IS NOT INITIAL.
+      WRITE: / '数据就绪：员工', lines( mt_emp ), ' 条，成绩', lines( mt_score ), ' 条'.
+      WRITE: / '------------------------------------------------------'.
+    ELSE.
+      WRITE: / '警告：数据未就绪，请检查自建表 ZEMPLOYEE / ZTRAIN_SCORE'.
+    ENDIF.
+  ENDMETHOD.
+
+  METHOD _best_per_emp_course.
+    DATA: ls_best TYPE ts_emp_course_best.
+    FIELD-SYMBOLS: &lt;s&gt; TYPE ts_score, &lt;b&gt; TYPE ts_emp_course_best.
+
+    LOOP AT mt_score ASSIGNING &lt;s&gt;.
+      READ TABLE rt_best ASSIGNING &lt;b&gt;
+        WITH KEY emp_id = &lt;s&gt;-emp_id course_name = &lt;s&gt;-course_name.
+      IF sy-subrc = 0.
+        IF &lt;s&gt;-score &gt; &lt;b&gt;-best_score.
+          &lt;b&gt;-best_score = &lt;s&gt;-score.
+        ENDIF.
+      ELSE.
+        ls_best-emp_id      = &lt;s&gt;-emp_id.
+        ls_best-course_name = &lt;s&gt;-course_name.
+        ls_best-best_score  = &lt;s&gt;-score.
+        APPEND ls_best TO rt_best.
+      ENDIF.
+    ENDLOOP.
+  ENDMETHOD.
+
+  METHOD _emp_name.
+    FIELD-SYMBOLS: &lt;e&gt; TYPE ts_emp.
+    READ TABLE mt_emp ASSIGNING &lt;e&gt; WITH KEY emp_id = iv_emp_id.
+    IF sy-subrc = 0.
+      rv_name = &lt;e&gt;-emp_name.
+    ENDIF.
+  ENDMETHOD.
+
+  METHOD _emp_dept.
+    FIELD-SYMBOLS: &lt;e&gt; TYPE ts_emp.
+    READ TABLE mt_emp ASSIGNING &lt;e&gt; WITH KEY emp_id = iv_emp_id.
+    IF sy-subrc = 0.
+      rv_dept = &lt;e&gt;-department.
+    ENDIF.
+  ENDMETHOD.
+
+  METHOD analyze_dept_stats.
+    DATA: lt_best  TYPE tt_emp_course_best,
+          lt_depts TYPE STANDARD TABLE OF c LENGTH 20 WITH DEFAULT KEY,
+          lv_dept  TYPE c LENGTH 20,
+          lv_total TYPE i,
+          lv_trained TYPE i,
+          lv_pairs TYPE i,
+          lv_pass  TYPE i,
+          lv_sum   TYPE p DECIMALS 1,
+          ls_stat  TYPE ts_dept_stat.
+    FIELD-SYMBOLS: &lt;e&gt; TYPE ts_emp, &lt;b&gt; TYPE ts_emp_course_best.
+
+    lt_best = _best_per_emp_course( ).
+
+    LOOP AT mt_emp ASSIGNING &lt;e&gt;.
+      READ TABLE lt_depts WITH KEY table_line = &lt;e&gt;-department TRANSPORTING NO FIELDS.
+      IF sy-subrc &lt;&gt; 0.
+        APPEND &lt;e&gt;-department TO lt_depts.
+      ENDIF.
+    ENDLOOP.
+    SORT lt_depts.
+
+    WRITE: / '=== 部门培训统计 ==='.
+    WRITE: /2 '部门', 18 '人数', 26 '参训', 34 '参训率%', 44 '平均分', 54 '通过率%'.
+    WRITE: /2 '------------------------------------------------------'.
+
+    LOOP AT lt_depts INTO lv_dept.
+      CLEAR: lv_total, lv_trained, lv_pairs, lv_pass, lv_sum.
+      LOOP AT mt_emp ASSIGNING &lt;e&gt; WHERE department = lv_dept.
+        lv_total = lv_total + 1.
+        READ TABLE lt_best WITH KEY emp_id = &lt;e&gt;-emp_id TRANSPORTING NO FIELDS.
+        IF sy-subrc = 0.
+          lv_trained = lv_trained + 1.
+        ENDIF.
+      ENDLOOP.
+
+      LOOP AT lt_best ASSIGNING &lt;b&gt;.
+        READ TABLE mt_emp ASSIGNING &lt;e&gt; WITH KEY emp_id = &lt;b&gt;-emp_id.
+        IF sy-subrc = 0 AND &lt;e&gt;-department = lv_dept.
+          lv_pairs = lv_pairs + 1.
+          lv_sum   = lv_sum + &lt;b&gt;-best_score.
+          IF &lt;b&gt;-best_score &gt;= gc_pass_score.
+            lv_pass = lv_pass + 1.
+          ENDIF.
+        ENDIF.
+      ENDLOOP.
+
+      ls_stat-department  = lv_dept.
+      ls_stat-total_emp   = lv_total.
+      ls_stat-trained_emp = lv_trained.
+      ls_stat-train_rate  = ( lv_trained * 1000 ) / lv_total / 10.0.
+      IF lv_pairs &gt; 0.
+        ls_stat-avg_score = lv_sum / lv_pairs.
+        ls_stat-pass_rate = ( lv_pass * 1000 ) / lv_pairs / 10.0.
+      ELSE.
+        ls_stat-avg_score = 0.
+        ls_stat-pass_rate = 0.
+      ENDIF.
+
+      WRITE: /2(14) ls_stat-department,
+              18(6) ls_stat-total_emp,
+              26(6) ls_stat-trained_emp,
+              34(8) ls_stat-train_rate,
+              44(8) ls_stat-avg_score,
+              54(8) ls_stat-pass_rate.
+    ENDLOOP.
+    WRITE: / ''.
+  ENDMETHOD.
+
+  METHOD get_top_performers.
+    DATA: lt_courses TYPE STANDARD TABLE OF c LENGTH 40 WITH DEFAULT KEY,
+          lv_course  TYPE c LENGTH 40,
+          lt_best    TYPE tt_emp_course_best,
+          lt_rank    TYPE tt_emp_course_best,
+          lv_fail    TYPE i,
+          lv_rank    TYPE i,
+          lv_name    TYPE c LENGTH 20,
+          lv_dept    TYPE c LENGTH 20,
+          lv_line    TYPE string.
+    FIELD-SYMBOLS: &lt;s&gt; TYPE ts_score, &lt;b&gt; TYPE ts_emp_course_best, &lt;r&gt; TYPE ts_emp_course_best.
+
+    lt_best = _best_per_emp_course( ).
+
+    LOOP AT mt_score ASSIGNING &lt;s&gt;.
+      READ TABLE lt_courses WITH KEY table_line = &lt;s&gt;-course_name TRANSPORTING NO FIELDS.
+      IF sy-subrc &lt;&gt; 0.
+        APPEND &lt;s&gt;-course_name TO lt_courses.
+      ENDIF.
+    ENDLOOP.
+    SORT lt_courses.
+
+    WRITE: / '=== 课程成绩排名 ==='.
+
+    LOOP AT lt_courses INTO lv_course.
+      CLEAR lt_rank.
+      LOOP AT lt_best ASSIGNING &lt;b&gt; WHERE course_name = lv_course.
+        APPEND &lt;b&gt; TO lt_rank.
+      ENDLOOP.
+      SORT lt_rank BY best_score DESCENDING emp_id ASCENDING.
+
+      lv_fail = 0.
+      LOOP AT lt_rank ASSIGNING &lt;r&gt; WHERE best_score &lt; gc_pass_score.
+        lv_fail = lv_fail + 1.
+      ENDLOOP.
+
+      WRITE: / ''.
+      WRITE: / '---', lv_course, '---'.
+
+      lv_rank = 0.
+      LOOP AT lt_rank ASSIGNING &lt;r&gt;.
+        lv_rank = lv_rank + 1.
+        IF lv_rank &gt; 3.
+          EXIT.
+        ENDIF.
+        lv_name = _emp_name( &lt;r&gt;-emp_id ).
+        lv_dept = _emp_dept( &lt;r&gt;-emp_id ).
+        lv_line = |   { lv_rank }. { &lt;r&gt;-emp_id } { lv_name }({ lv_dept })    { &lt;r&gt;-best_score }分|.
+        WRITE: / lv_line.
+      ENDLOOP.
+      WRITE: / |  不及格人数: { lv_fail }|.
+    ENDLOOP.
+    WRITE: / ''.
+  ENDMETHOD.
+
+  METHOD calculate_roi.
+    DATA: lt_courses TYPE STANDARD TABLE OF c LENGTH 40 WITH DEFAULT KEY,
+          lv_course  TYPE c LENGTH 40,
+          lt_emp     TYPE SORTED TABLE OF c LENGTH 6 WITH UNIQUE KEY table_line,
+          lv_people  TYPE i,
+          lv_attempts TYPE i,
+          lv_sum     TYPE p DECIMALS 1,
+          lv_max     TYPE i,
+          lv_pass    TYPE i,
+          lv_avg     TYPE p DECIMALS 1,
+          lv_rate    TYPE p DECIMALS 1,
+          lv_best_emp TYPE c LENGTH 6,
+          lv_best_score TYPE i,
+          lv_best    TYPE string,
+          lv_improve TYPE c LENGTH 4.
+    FIELD-SYMBOLS: &lt;s&gt; TYPE ts_score.
+
+    LOOP AT mt_score ASSIGNING &lt;s&gt;.
+      READ TABLE lt_courses WITH KEY table_line = &lt;s&gt;-course_name TRANSPORTING NO FIELDS.
+      IF sy-subrc &lt;&gt; 0.
+        APPEND &lt;s&gt;-course_name TO lt_courses.
+      ENDIF.
+    ENDLOOP.
+    SORT lt_courses.
+
+    WRITE: / '=== 培训投资回报分析 ==='.
+    WRITE: /2 '课程', 24 '人数', 32 '考试次数', 44 '平均分', 54 '最高分', 64 '通过率%', 76 '最佳学员', 96 '改进'.
+    WRITE: /2 '--------------------------------------------------------------'.
+
+    LOOP AT lt_courses INTO lv_course.
+      CLEAR: lv_people, lv_attempts, lv_sum, lv_max, lv_pass, lv_best_emp, lv_best_score, lt_emp.
+      lv_max = 0.
+      LOOP AT mt_score ASSIGNING &lt;s&gt; WHERE course_name = lv_course.
+        lv_attempts = lv_attempts + 1.
+        lv_sum = lv_sum + &lt;s&gt;-score.
+        IF &lt;s&gt;-score &gt; lv_max.
+          lv_max = &lt;s&gt;-score.
+          lv_best_emp = &lt;s&gt;-emp_id.
+        ELSEIF &lt;s&gt;-score = lv_max AND &lt;s&gt;-emp_id &lt; lv_best_emp.
+          lv_best_emp = &lt;s&gt;-emp_id.
+        ENDIF.
+        IF &lt;s&gt;-score &gt;= gc_pass_score.
+          lv_pass = lv_pass + 1.
+        ENDIF.
+        INSERT &lt;s&gt;-emp_id INTO TABLE lt_emp.
+      ENDLOOP.
+      lv_people = lines( lt_emp ).
+      lv_avg  = lv_sum / lv_attempts.
+      lv_rate = ( lv_pass * 1000 ) / lv_attempts / 10.0.
+      IF lv_rate &lt; 70 OR lv_avg &lt; 70.
+        lv_improve = '是'.
+      ELSE.
+        lv_improve = '否'.
+      ENDIF.
+      lv_best = |{ lv_best_emp } { _emp_name( lv_best_emp ) }|.
+
+      WRITE: /2(22) lv_course,
+              26(6) lv_people,
+              34(8) lv_attempts,
+              44(8) lv_avg,
+              54(8) lv_max,
+              64(8) lv_rate,
+              76(18) lv_best,
+              96(4) lv_improve.
+    ENDLOOP.
+    WRITE: / ''.
+  ENDMETHOD.
+
+ENDCLASS.
+
+START-OF-SELECTION.
+  DATA lo TYPE REF TO lcl_training_analysis.
+  CREATE OBJECT lo.
+  lo-&gt;load_test_data( ).
+  lo-&gt;analyze_dept_stats( ).
+  lo-&gt;get_top_performers( ).
+  lo-&gt;calculate_roi( ).
+   </SOURCE>
+  </asx:values>
+ </asx:abap>
+</abapGit>
